@@ -36,6 +36,15 @@ const studiesModule = loadModule("src/lib/studies.ts", {
 });
 const participationModule = loadModule("src/lib/study-participation.ts");
 const statsModule = loadModule("src/lib/study-stats.ts");
+const humorProfileModule = loadModule("src/lib/humor-profile.ts");
+const humorProfileCardModule = loadModule("src/lib/humor-profile-card.ts");
+// The stats screen now reads a humor profile out of the saved snapshot and can
+// draw it as a card, so every place that renders it needs both libraries.
+const completedStudyImports = {
+  "@/lib/study-stats": statsModule,
+  "@/lib/humor-profile": humorProfileModule,
+  "@/lib/humor-profile-card": humorProfileCardModule,
+};
 const completionStats = { likedCount: 1, viewedCount: 3, medianVoteTimeMs: 1200, medianNavigationTimeMs: 2000 };
 const profileId = "participant-a";
 const NullComponent = () => null;
@@ -343,9 +352,7 @@ function createScenario({
   imports["@/components/CaptionVoteSection"] = loadModule("src/components/CaptionVoteSection.tsx", {
     "./CaptionVoteFlow": { CaptionVoteFlow: NullComponent },
     "@/lib/study-participation": participationModule,
-    "@/components/CompletedStudy": loadModule("src/components/CompletedStudy.tsx", {
-      "@/lib/study-stats": statsModule,
-    }),
+    "@/components/CompletedStudy": loadModule("src/components/CompletedStudy.tsx", completedStudyImports),
   });
   return {
     home: loadModule("src/app/page.tsx", imports).default,

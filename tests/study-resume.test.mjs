@@ -32,6 +32,15 @@ function loadModule(path, imports = {}) {
 const captionOrderModule = loadModule("src/lib/study-caption-order.ts");
 const statsModule = loadModule("src/lib/study-stats.ts");
 const participationModule = loadModule("src/lib/study-participation.ts");
+const humorProfileModule = loadModule("src/lib/humor-profile.ts");
+const humorProfileCardModule = loadModule("src/lib/humor-profile-card.ts");
+// The stats screen now reads a humor profile out of the saved snapshot and can
+// draw it as a card, so every place that renders it needs both libraries.
+const completedStudyImports = {
+  "@/lib/study-stats": statsModule,
+  "@/lib/humor-profile": humorProfileModule,
+  "@/lib/humor-profile-card": humorProfileCardModule,
+};
 const studiesModule = loadModule("src/lib/studies.ts", {
   "@/lib/study-caption-order": captionOrderModule,
 });
@@ -262,9 +271,7 @@ function createStudyScenario({
   imports["@/components/CaptionVoteSection"] = loadModule("src/components/CaptionVoteSection.tsx", {
     "./CaptionVoteFlow": flowModule,
     "@/lib/study-participation": participationModule,
-    "@/components/CompletedStudy": loadModule("src/components/CompletedStudy.tsx", {
-      "@/lib/study-stats": statsModule,
-    }),
+    "@/components/CompletedStudy": loadModule("src/components/CompletedStudy.tsx", completedStudyImports),
   });
 
   return {
@@ -560,9 +567,7 @@ test("stat durations are written the way a person would say them", () => {
 });
 
 test("the stats screen says how many sittings its numbers cover", () => {
-  const completed = loadModule("src/components/CompletedStudy.tsx", {
-    "@/lib/study-stats": statsModule,
-  }).CompletedStudy;
+  const completed = loadModule("src/components/CompletedStudy.tsx", completedStudyImports).CompletedStudy;
   const across = renderToStaticMarkup(
     createElement(completed, {
       participation: {
@@ -773,4 +778,108 @@ test("the last step says what it will save and offers a way back", () => {
   assert.match(midStudy, />Back to captions</);
   assert.match(midStudy, />End Study</);
   assert.match(midStudy, /aria-valuetext="All 13 captions seen"/);
+});
+
+test("the humor profile is read out of the saved snapshot and never flatters a number it does not have", () => {
+  const { describeHumorProfile, humorProfileLikedPercent } = humorProfileModule;
+  const snapshot = (likedCount, viewedCount, medianVoteTimeMs) => ({
+    likedCount,
+    viewedCount,
+    medianVoteTimeMs,
+    medianNavigationTimeMs: 2000,
+  });
+
+  // The name is decided by the share of the set that landed. The boundaries
+  // are 60% and 25%, and a value sitting exactly on one belongs to the band
+  // above it.
+  assert.equal(describeHumorProfile(snapshot(6, 10, 900)).name, "Easy Laugher");
+  assert.equal(describeHumorProfile(snapshot(5, 10, 900)).name, "Balanced Judge");
+  assert.equal(describeHumorProfile(snapshot(25, 100, 900)).name, "Balanced Judge");
+  assert.equal(describeHumorProfile(snapshot(24, 100, 900)).name, "Hard To Impress");
+  assert.equal(describeHumorProfile(snapshot(0, 13, null)).name, "Quiet Audience");
+
+  // The pace is a separate claim from the share, so it is a separate sentence,
+  // and 1.5 seconds is the line between instinct and deliberation.
+  assert.match(describeHumorProfile(snapshot(5, 10, 1499)).paceLine, /decided fast/);
+  assert.match(describeHumorProfile(snapshot(5, 10, 1500)).paceLine, /took your time/);
+  // Nothing timed means nothing is said about timing, rather than a guess.
+  assert.equal(describeHumorProfile(snapshot(5, 10, null)).paceLine, null);
+  assert.equal(describeHumorProfile(snapshot(0, 13, null)).paceLine, null);
+  assert.equal(describeHumorProfile(snapshot(5, 10, null)).pace, "unknown");
+
+  // The summary is the counts the name came from, so the headline is always
+  // checkable against the grid underneath it.
+  const mixed = describeHumorProfile(snapshot(5, 13, 1200));
+  assert.match(mixed.summary, /You liked 5 of 13 captions/);
+  assert.match(mixed.summary, /38.5%/);
+  assert.equal(mixed.likedPercent, 38.5);
+  assert.match(describeHumorProfile(snapshot(0, 1, null)).summary, /1 caption without liking one/);
+
+  // A snapshot with nothing counted says so instead of dividing by zero.
+  const empty = describeHumorProfile(snapshot(0, 0, null));
+  assert.equal(empty.likedPercent, 0);
+  assert.equal(humorProfileLikedPercent(snapshot(0, 0, null)), 0);
+  assert.match(empty.summary, /No captions were counted/);
+});
+
+test("the stats screen leads with the profile, keeps the numbers, and can be taken away", () => {
+  const completed = loadModule("src/components/CompletedStudy.tsx", completedStudyImports).CompletedStudy;
+  const html = renderToStaticMarkup(
+    createElement(completed, {
+      participation: {
+        study_id: 4,
+        completion_stats: {
+          likedCount: 11, viewedCount: 22, medianVoteTimeMs: 1344,
+          medianNavigationTimeMs: 2000, sessionCount: 3,
+        },
+      },
+    })
+  );
+
+  // What the study said about them, before the evidence for it.
+  assert.match(html, /Your humor profile/);
+  assert.match(html, /Balanced Judge/);
+  assert.match(html, /You liked 11 of 22 captions/);
+  assert.match(html, /decided fast/);
+  assert.ok(html.indexOf("Balanced Judge") < html.indexOf("Captions seen"));
+
+  // The share is drawn, and a screen reader reads the same figure off the
+  // meter rather than the bar being decoration.
+  assert.match(html, /aria-valuetext="You liked 50% of the captions you saw"/);
+  assert.match(html, /aria-valuenow="50"/);
+  assert.match(html, /progress-fill-grow/);
+
+  // The numbers from the previous round are still here, still a definition
+  // list, still in seconds.
+  assert.match(html, /<dl/);
+  assert.match(html, /<dt[^>]*>Captions seen<\/dt>/);
+  assert.match(html, /Across (?:<!-- -->)?3(?:<!-- -->)? sessions/);
+  assert.match(html, /1.3 seconds/);
+  assert.doesNotMatch(html, /1,344 ms/);
+
+  // Finishing now leaves something behind.
+  assert.match(html, />Save your card</);
+  assert.match(html, />Copy summary</);
+
+  // A completion saved before snapshots existed still says so rather than
+  // inventing a profile for numbers nobody recorded.
+  const legacy = renderToStaticMarkup(
+    createElement(completed, { participation: { study_id: 4, completion_stats: null } })
+  );
+  assert.match(legacy, /Stats weren(?:&#x27;|')t saved for this completed study/);
+  assert.doesNotMatch(legacy, /Your humor profile/);
+  assert.doesNotMatch(legacy, />Save your card</);
+});
+
+test("the shareable card wraps its text to the width it is given", () => {
+  const { wrapCardText } = humorProfileCardModule;
+  // A fake measurer: ten units per character, so the expected wrap is exact
+  // and the test does not need a canvas.
+  const measure = (text) => text.length * 10;
+
+  assert.deepEqual(wrapCardText(measure, "Hard To Impress", 100), ["Hard To", "Impress"]);
+  assert.deepEqual(wrapCardText(measure, "Hard To Impress", 1000), ["Hard To Impress"]);
+  // A word longer than the line is kept whole rather than dropped.
+  assert.deepEqual(wrapCardText(measure, "Quiet Audienceeeeeeeeeeee", 60), ["Quiet", "Audienceeeeeeeeeeee"]);
+  assert.deepEqual(wrapCardText(measure, "   ", 60), []);
 });

@@ -45,6 +45,8 @@ const { CaptionVoteFlow } = loadModule("src/components/CaptionVoteFlow.tsx", {
 
 const { CompletedStudy } = loadModule("src/components/CompletedStudy.tsx", {
   "@/lib/study-stats": loadModule("src/lib/study-stats.ts"),
+  "@/lib/humor-profile": loadModule("src/lib/humor-profile.ts"),
+  "@/lib/humor-profile-card": loadModule("src/lib/humor-profile-card.ts"),
 });
 
 const startPage = renderToStaticMarkup(createElement(CaptionVoteFlow, {
@@ -115,4 +117,46 @@ for (const theme of ["dark", "light"]) {
   writeFileSync(`${outDir}/end-${theme}.html`, frame(theme, fill(endPage)));
   writeFileSync(`${outDir}/stats-${theme}.html`, frame(theme, fill(statsPage)));
 }
-console.log(`wrote 8 files to ${outDir}: start/caption/end/stats x dark/light`);
+// The shareable card is drawn on a canvas, so it cannot be checked by reading
+// markup. This renders it with the real drawing code and the browser's own
+// fonts, which is the only way to see whether it is something a participant
+// would actually send to anyone.
+const cardSource = ts.transpileModule(readFileSync("src/lib/humor-profile-card.ts", "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  fileName: "src/lib/humor-profile-card.ts",
+}).outputText;
+
+// Two cards: the usual case, and the longest copy the profile can produce, so
+// a three-line summary is seen not to run into the meter.
+const cardSamples = [
+  {
+    name: "Balanced Judge",
+    summary: "You liked 11 of 22 captions — about 50% of the set, close to an even split.",
+    likedPercent: 50, likedCount: 11, viewedCount: 22,
+    medianLikeLabel: "1.3 seconds",
+    origin: "https://funnystudy-beta.vercel.app",
+  },
+  {
+    name: "Quiet Audience",
+    summary: "You went through 220 captions without liking one. Nothing in this set was for you, and that is an answer too.",
+    likedPercent: 0, likedCount: 0, viewedCount: 220,
+    medianLikeLabel: "Not recorded",
+    origin: "https://funnystudy-beta.vercel.app",
+  },
+];
+
+writeFileSync(
+  `${outDir}/card.html`,
+  `<!doctype html><html><head><meta charset="utf-8"></head>
+<body style="margin:0;background:#15130d;display:flex;gap:24px;justify-content:center;padding:24px">
+${cardSamples.map((_, index) => `<canvas id="card-${index}" style="width:340px;height:425px;border-radius:18px"></canvas>`).join("")}
+<script>
+const module = { exports: {} }; const exports = module.exports;
+${cardSource}
+${cardSamples
+  .map((sample, index) => `module.exports.drawHumorProfileCard(document.getElementById("card-${index}"), ${JSON.stringify(sample)});`)
+  .join("\n")}
+<\/script></body></html>`
+);
+
+console.log(`wrote 9 files to ${outDir}: start/caption/end/stats x dark/light, plus the shareable card`);

@@ -1810,7 +1810,7 @@ function StudyStartPage({
                     className="h-2 w-full overflow-hidden rounded-full bg-[var(--progress-track)]"
                   >
                     <div
-                      className="h-full rounded-full bg-[var(--accent)]"
+                      className="progress-fill-grow h-full rounded-full bg-[var(--accent)]"
                       style={{
                         width: `${captionProgressPercent({
                           position: seenCount,

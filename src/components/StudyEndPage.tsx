@@ -51,7 +51,7 @@ export function StudyEndPage({
               All {totalCaptionCount.toLocaleString("en-US")} captions seen
             </p>
             <div aria-hidden className="h-2 w-full overflow-hidden rounded-full bg-[var(--progress-track)]">
-              <div className="h-full w-full rounded-full bg-[var(--accent)]" />
+              <div className="progress-fill-grow h-full w-full rounded-full bg-[var(--accent)]" />
             </div>
           </div>
         ) : null}
